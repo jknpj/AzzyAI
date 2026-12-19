@@ -502,6 +502,11 @@ for i, m in ipairs(sc.mobs) do
 		class = m[3] or 1002, ra = mob, dmgOver = m[4], target = aggressive and OWNER or 0,
 		motion = aggressive and 2 or 0, atkrange = 1 })
 end
+-- NPC markers expose their sprite/class and position, not a map-name API.
+for i, npc in ipairs(sc.npcs or {}) do
+    ent(npc.id or (100000000 + i), { x = npc.x, y = npc.y, class = npc.class,
+        hp = 1, maxhp = 1, sp = 0, maxsp = 0, motion = 0 })
+end
 
 -- Optional retainer (the owner's other homunculus/mercenary) attacking a monster: used to test
 -- that friend targets include retainers, not only players. The scenario marks it as RETAINER in

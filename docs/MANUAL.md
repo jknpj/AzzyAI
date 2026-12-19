@@ -117,6 +117,12 @@ Both GUIs have a **Settings for** selector on the Homunculus tab. *Global* edits
 
 ## 4. Basic behavior
 
+**Quiet self-buffs in cities (optional, AzzyAI 2.2.0+):** in **Autobuff Options**, enable
+`SuppressSelfBuffsInSafeMaps` and configure your NPC markers in `SafeMapNPCs`.
+No NPC IDs are supplied by default. See [the safe-map setup guide](REFERENCE.md#34-buff-skills)
+for collecting sprite IDs, optional coordinates and detection limitations. Manual skills,
+healing, attacks and buffs on other players remain available.
+
 | Option | Practical meaning |
 |---|---|
 | `ServerType` | **Official** for official servers; **Private** for rAthena/Hercules. |

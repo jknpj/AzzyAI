@@ -12,7 +12,7 @@ use serde_json::Value;
 pub struct OptionDef {
     pub name: String,
     pub category: String,
-    pub kind: String, // int | bool | enum | double | serverType
+    pub kind: String, // int | bool | enum | double | serverType | npcMarkers
     pub default: Value,
     pub min: Option<f64>,
     pub max: Option<f64>,
@@ -39,6 +39,7 @@ impl Schema {
             "bool" => if option.default.as_bool().unwrap_or(false) { "1" } else { "0" }.to_string(),
             "serverType" => if option.default.as_i64().unwrap_or(0) == 1 { "SERVER_PRIVATE" } else { "SERVER_OFFICIAL" }.to_string(),
             "double" => option.default.as_f64().map(|v| format!("{v}")).unwrap_or_else(|| "0".into()),
+            "npcMarkers" => format!("\"{}\"", option.default.as_str().unwrap_or("")),
             _ => option.default.as_i64().map(|v| v.to_string()).unwrap_or_else(|| "0".into()),
         }
     }
@@ -46,6 +47,28 @@ impl Schema {
     pub fn enum_values(&self, option: &OptionDef) -> Option<&Vec<(String, i64)>> {
         option.enum_name.as_deref().and_then(|name| self.enums.get(name))
     }
+}
+
+pub fn valid_npc_markers(text: &str) -> bool {
+    fn number(text: &str, positive: bool) -> bool {
+        !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit())
+            && text.parse::<u32>().map(|n| n <= i32::MAX as u32 && (!positive || n > 0)).unwrap_or(false)
+    }
+    text.split(|c: char| c == ',' || c.is_ascii_whitespace()).filter(|s| !s.is_empty()).all(|token| {
+        match token.split_once('@') {
+            Some((id, pos)) => number(id, true) && pos.split_once(':')
+                .map(|(x, y)| number(x, false) && number(y, false)).unwrap_or(false),
+            None => number(token, true),
+        }
+    })
+}
+
+pub fn npc_markers_value(token: &str) -> Option<&str> {
+    if token.contains(['\r', '\n']) { return None; }
+    let token = token.trim();
+    let value = token.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+        .or_else(|| token.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))?;
+    valid_npc_markers(value).then_some(value)
 }
 
 fn number(value: &Value) -> Option<f64> {
@@ -122,7 +145,7 @@ mod tests {
     #[test]
     fn loads_the_web_gui_schema() {
         let (hom, mer) = load().unwrap();
-        assert_eq!(hom.options.len(), 188);
+        assert_eq!(hom.options.len(), 190);
         assert_eq!(mer.options.len(), 78);
         let aggro = hom.get("AggroHP").expect("AggroHP");
         assert_eq!(aggro.category, "Basic Options");
@@ -138,5 +161,22 @@ mod tests {
         let server = hom.get("ServerType").expect("ServerType");
         assert_eq!(server.kind, "serverType");
         assert_eq!(hom.default_token(server), "SERVER_OFFICIAL");
+        let markers = hom.get("SafeMapNPCs").unwrap();
+        assert_eq!(markers.kind, "npcMarkers");
+        assert_eq!(hom.default_token(markers), "\"\"");
+        assert_eq!(hom.default_token(hom.get("SuppressSelfBuffsInSafeMaps").unwrap()), "0");
+    }
+
+    #[test]
+    fn npc_markers_accept_only_ids_and_optional_coordinates() {
+        for text in ["", "123", "123@0:200, 456", "123 456@100:200", "123,,456"] {
+            assert!(valid_npc_markers(text), "{text}");
+        }
+        for text in ["0", "-1", "1.5", "123@", "123@1:-2", "123@1:2:3", "2147483648", "print(1)", "123\""] {
+            assert!(!valid_npc_markers(text), "{text}");
+        }
+        assert_eq!(npc_markers_value("\"123@100:200,456\""), Some("123@100:200,456"));
+        assert_eq!(npc_markers_value("'123'"), Some("123"));
+        assert!(npc_markers_value("\"123\"; print(1)").is_none());
     }
 }

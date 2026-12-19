@@ -4,10 +4,18 @@ Version history for AzzyAI, newest first. The technical reference (versioning
 policy, project background, tests, damage model, preset tuning and configuration
 guide) is in [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
-**Current release: 2.1.2**
+**Current release: 2.2.0**
 
-## Unreleased
+## 2.2.0
 
+Minor release: configurable, NPC-based safe-map self-buff suppression in both GUIs,
+with no built-in city list. Also includes the updater dependency security fixes below.
+
+- New: opt-in `SuppressSelfBuffsInSafeMaps` and a player-defined `SafeMapNPCs` marker list in
+  both configurators. Match visible NPC sprite/class IDs, optionally at exact coordinates,
+  without a hard-coded city list. Once matched, automatic self-buffs pause until the AI reloads;
+  manual skills, healing, attacks and buffs on other players are unchanged. Detection is
+  best-effort, not a direct map-name API, and no marker list is enabled by default.
 - Security: update the updater's `zip` dependency from 2.6.1 to 9.10.0 (minimum 9.0.5),
   addressing GHSA-m665-v7pm-7grj, GHSA-q7v9-x93c-xqv3, and GHSA-8hxf-qr8p-62x4.
   Both the manifest and lockfile are updated; invalid archive entry names now propagate

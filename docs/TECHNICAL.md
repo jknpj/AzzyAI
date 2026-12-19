@@ -305,6 +305,32 @@ Checked against the measured Sonic Claw sessions, the benchmark is 1.7% above on
 
 In a scenario, `"MH_TOXIN_OF_MANDARA:2"` means the skill is learned at Lv2; the mock server refuses casts above the learned level. `probeFiller = { "MH_LAVA_SLIDE" }` makes the simulated client answer the "not learned" filler for that skill (range + 1) and keeps `TrustSkillProbe` at the official default, which is how `dieter_official_probe_filler` reproduces the LATAM report.
 
+### Safe-map self-buff inference
+
+`SuppressSelfBuffsInSafeMaps` is opt-in; `SafeMapNPCs` starts empty. Both configurators expose
+the same fields. A marker is a positive NPC sprite/class ID, optionally `ID@X:Y`, with markers
+separated by commas or spaces. There are no built-in city names or NPC IDs.
+`UpdateSafeMapDetection` matches visible non-monster actors using `GetActorClass` and `GetPos`.
+It excludes the owner, the current homunculus and known retainers; it does not identify a map
+through a client map-name API. A shared sprite/coordinate combination can produce a false match.
+
+Detection is held only in the current Lua instance, never serialized in `data/`, and normally
+resets on the map-change AI reload. Clients that keep the same Lua state across maps require a
+manual reload or this option should be left disabled. Keeping a marker after it leaves view
+avoids buffs restarting merely because the player walked away from the NPC within a city.
+Unknown maps keep normal behavior. `GetAutoBuffLevel` suppresses only automatically requested
+self-buffs, without changing the configured level or buff timer. The automatic Stein Wand
+emergency/teleport paths use the same predicate. Direct/manual `DoSkill`, healing, attacks and
+buffs aimed at other players are not blocked.
+
+`npcMarkers` is a restricted configuration token type shared by the web and native editors:
+quoted IDs and optional coordinates, not arbitrary Lua expressions. The web regression test is
+`node webgui/tools/test-npc-markers.js`; native tests cover validation, file round-trips and
+drawing the control. The `safe_map_*` harness scenarios cover matching, opt-out/empty lists,
+coordinates, monster exclusion, marker disappearance, map reloads, manual casts, healing,
+owner buffs and both server profiles. These simulate the API; a real client's NPC visibility
+and AI reload behavior still need to be verified on that client.
+
 ### Learned skill levels
 
 The AI reads the learned level of each homunculus skill with `GetV(V_SKILLATTACKRANGE_LEVEL)`. For skills whose low levels all have range 1 (Toxin of Mandara, Heilige Pferd, The One Fighter Rises Lv1-4, Moonlight) the client can't tell the learned level apart, so the AI:

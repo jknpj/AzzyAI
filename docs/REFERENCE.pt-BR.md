@@ -211,6 +211,30 @@ valor mantém a habilidade ao seu redor como buff e indica quando usá-la (valor
 <a id="options-buffs"></a>
 ### 3.4 Habilidades de buff
 
+**Supressão opcional de buffs próprios em mapas seguros.** Nos dois configuradores, ative
+`SuppressSelfBuffsInSafeMaps` e edite `SafeMapNPCs`, em **Autobuff Options**.
+O padrão é desligado e a lista vazia: não há lista fixa de NPCs ou cidades.
+Informe IDs de **sprite/classe** de NPC separados por vírgula/espaço, com coordenadas opcionais:
+
+```lua
+SuppressSelfBuffsInSafeMaps = 1
+SafeMapNPCs = "123@100:200, 456" -- só exemplo de sintaxe; substitua pelos marcadores do servidor
+```
+
+Para coletar os IDs, ative `LogEnable["AAI_ACTORS"] = 1` em `H_Extra.lua`, recarregue a IA e
+confira a linha de um NPC conhecido. Em `Actor ... type 123 at 100,200 Is M=0`, use **123**,
+não o número temporário após `Actor`. Desative o log após a coleta.
+Um ID sozinho corresponde ao sprite em qualquer local; `ID@X:Y` exige também as coordenadas.
+Sprites e coordenadas podem se repetir em mapas diferentes: escolha os marcadores com cuidado.
+
+Ao reconhecer um marcador visível não classificado como monstro, o homúnculo pausa seus
+**buffs automáticos próprios** até a IA recarregar, mesmo se o NPC sair de vista.
+Trocar de mapa normalmente recarrega a IA e limpa a detecção; nada é salvo em `data/`.
+Se o cliente não recarregar a IA ao trocar de mapa, recarregue manualmente após sair ou
+desative a opção. Mapas não reconhecidos mantêm o comportamento normal.
+Habilidades manuais, curas, ataques e buffs em outros jogadores não são bloqueados.
+É uma inferência por NPC, não uma API direta de nome de mapa ou de mapa seguro.
+
 Uma opção de buff recebe um dos valores abaixo, que indicam **quando** a habilidade pode ser usada:
 
 | Valor | Quando |

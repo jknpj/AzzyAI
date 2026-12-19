@@ -122,6 +122,10 @@ AttackOnlyMVPs				=0	-- 1 = other monsters only get a reaction, 2 = other monste
 TargetPriority				=0	-- 1 = among equal tactics: attackers first, plants last, targets your skills can hurt, biggest AoE cluster, then closest
 
 --Autobuff options
+SuppressSelfBuffsInSafeMaps = 0
+-- NPC sprite/class IDs, optionally pinned to coordinates: "123@100:200, 456".
+-- Empty by default. These are GetV(V_HOMUNTYPE, npc), not runtime actor IDs.
+SafeMapNPCs = ""
 UseDefensiveBuff		=1
 UseOffensiveBuff		=1 
 UseProvokeOwner     =0

@@ -4,7 +4,7 @@
 -- it is reccomended that you use the seperately available
 -- version, which does not utilize AAI-specific systems. 
 -- Written by Dr. Azzy of iRO Chaos
-AUVersion="2.1"
+AUVersion="2.2"
 -------------------------------
 
 -- Empties a per-tick table without allocating a new one (keeps GC pressure down).
@@ -619,6 +619,62 @@ function IsRescueTarget(id)
 		end
 	end
 	return 0
+end
+
+-- Safe-map inference is deliberately local to this Lua instance: it is never saved in data/.
+-- Map changes normally reload the AI; a confirmed marker remains useful after it leaves view.
+local safeMapNPCSource = nil
+local safeMapNPCMarkers = {}
+local safeMapNPCDetected = false
+
+function UpdateSafeMapDetection(actors)
+	if SuppressSelfBuffsInSafeMaps ~= 1 or MyHomunType == nil then
+		safeMapNPCDetected = false
+		return
+	end
+	if SafeMapNPCs ~= safeMapNPCSource then
+		safeMapNPCSource = SafeMapNPCs
+		safeMapNPCMarkers = {}
+		safeMapNPCDetected = false
+		if type(SafeMapNPCs) == "string" then
+			for token in SafeMapNPCs:gmatch("[^,%s]+") do
+				local id, x, y = token:match("^(%d+)@(%d+):(%d+)$")
+				if id == nil then id = token:match("^(%d+)$") end
+				id, x, y = tonumber(id), tonumber(x), tonumber(y)
+				if id and id > 0 and id <= 2147483647 and (x == nil or (x <= 2147483647 and y <= 2147483647)) then
+					safeMapNPCMarkers[#safeMapNPCMarkers + 1] = { id, x, y }
+				else
+					logappend("AAI_ERROR", "Invalid SafeMapNPCs marker: "..token)
+				end
+			end
+		end
+	end
+	if safeMapNPCDetected or #safeMapNPCMarkers == 0 then return end
+	for _, actor in ipairs(actors) do
+		if actor ~= MyID and actor ~= OwnerID and MyFriends[actor] ~= RETAINER and IsMonster(actor) == 0 then
+			local x, y = GetPos(actor)
+			if x ~= nil and y ~= nil and x >= 0 and y >= 0 then
+				local class = GetActorClass(actor)
+				for _, marker in ipairs(safeMapNPCMarkers) do
+					if class == marker[1] and (marker[2] == nil or (x == marker[2] and y == marker[3])) then
+						safeMapNPCDetected = true
+						logappend("AAI_TARGETING", "Safe-map NPC marker matched: class="..class.." at "..x..","..y)
+						return
+					end
+				end
+			end
+		end
+	end
+end
+
+function IsAutoSelfBuffSuppressed(skill, target)
+	return SuppressSelfBuffsInSafeMaps == 1 and safeMapNPCDetected and MyHomunType ~= nil
+		and (target == MyID or GetSkillInfo(skill, 7) == 0)
+end
+
+function GetAutoBuffLevel(skill, level, target)
+	if IsAutoSelfBuffSuppressed(skill, target) then return 0 end
+	return GetCastableSkillLevel(skill, level)
 end
 
 function GetTargetClass(id)

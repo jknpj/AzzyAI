@@ -239,6 +239,10 @@ fn same_value(kind: &str, a: &str, b: &str) -> bool {
             (Ok(x), Ok(y)) => x == y,
             _ => a.trim() == b.trim(),
         },
+        "npcMarkers" => match (data::npc_markers_value(a), data::npc_markers_value(b)) {
+            (Some(a), Some(b)) => a == b,
+            _ => a.trim() == b.trim(),
+        },
         _ => a.trim() == b.trim(),
     }
 }
@@ -940,6 +944,9 @@ impl App {
                 None => return,
             }
         };
+        if kind == "npcMarkers" && data::npc_markers_value(&token).is_none() {
+            return;
+        }
         if self.is_type_mode() {
             let same_as_global = same_value(
                 &kind,
@@ -2903,6 +2910,25 @@ fn option_row(
                         );
                     }
                 }
+                "npcMarkers" => {
+                    let mut text = drafts.get(&row.option.name).cloned().unwrap_or_else(|| {
+                        data::npc_markers_value(&row.current).unwrap_or("").to_string()
+                    });
+                    let response = ui.add_sized(
+                        [185.0, 20.0],
+                        egui::TextEdit::singleline(&mut text)
+                            .id_source(format!("npc-markers:{}", row.option.name)),
+                    );
+                    if response.changed() {
+                        drafts.insert(row.option.name.clone(), text.clone());
+                        if data::valid_npc_markers(&text) {
+                            token_out = Some(format!("\"{}\"", text.trim().replace(['\r', '\n', '\t'], " ")));
+                        }
+                    }
+                    if response.lost_focus() {
+                        drafts.remove(&row.option.name);
+                    }
+                }
                 "enum" => {
                     let selected_label = row
                         .current
@@ -3502,6 +3528,28 @@ mod tests {
         assert!(!same_value("bool", "1", "0"));
         assert!(same_value("serverType", "SERVER_OFFICIAL", "SERVER_OFFICIAL"));
         assert!(!same_value("serverType", "SERVER_OFFICIAL", "SERVER_PRIVATE"));
+        assert!(same_value("npcMarkers", "'123@100:200'", "\"123@100:200\""));
+        assert!(!same_value("npcMarkers", "\"123\"", "\"456\""));
+    }
+
+    #[test]
+    fn safe_map_marker_settings_round_trip_and_draw() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../USER_AI");
+        let paths = BTreeMap::from([("H", root.join("H_Config.lua")), ("M", root.join("M_Config.lua"))]);
+        let mut app = App::new(&paths, false).unwrap();
+        app.set_token("SuppressSelfBuffsInSafeMaps", "1".into());
+        app.set_token("SafeMapNPCs", "\"77777@106:100,88888\"".into());
+        let text = app.config().unwrap().to_text();
+        let restored = Config::parse(&text);
+        assert_eq!(restored.get("SuppressSelfBuffsInSafeMaps"), Some("1"));
+        assert_eq!(restored.get("SafeMapNPCs"), Some("\"77777@106:100,88888\""));
+        app.set_token("SafeMapNPCs", "\"77777\"; print(1)".into());
+        assert_eq!(app.config().unwrap().get("SafeMapNPCs"), restored.get("SafeMapNPCs"));
+        app.search = "SafeMapNPCs".into();
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| app.draw(ctx));
+        app.reset_to_default("SafeMapNPCs");
+        assert_eq!(app.config().unwrap().get("SafeMapNPCs"), Some("\"\""));
     }
 
     #[test]

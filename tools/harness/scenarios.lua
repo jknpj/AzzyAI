@@ -22,6 +22,7 @@
 --   afterReload function(skillKnown) run right after that reload
 --   retainer   { id, x, y, target, homuntype } the owner's other homunculus/mercenary in the world
 --   player     { id, x, y } an actor IsMonster() reports as a player (SKILL_OBJECT_CMD target)
+--   npcs       { {id, class, x, y}, ... } visible non-monster NPC marker actors
 --   set        config overrides applied on top of fixtures/H_Config.lua
 --   expect     skills that must be cast at least once
 --   forbid     skills that must never be cast
@@ -692,6 +693,106 @@ SCENARIOS = {
 				return GetSkillAoESize(MH_LAVA_SLIDE, 1) == 7 and GetSkillAoESize(MH_LAVA_SLIDE, 10) == 7
 			end,
 		} },
+	safe_map_self_buffs = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,
+		npcs = { { class = 77777, x = 106, y = 100 } },
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "77777@106:100", UseDieterGraniticArmor = 3 },
+		expect = { "Lava Slide" },
+		forbid = { "Magma Flow", "Granitic Armor", "Pyroclastic", "Tempering" },
+		checks = {
+			["suppression does not fabricate buff timers"] = function()
+				return SOffensiveTimeout <= GetTick() and SOwnerBuffTimeout <= GetTick()
+			end,
+		} },
+	safe_map_feature_off = { homuntype = 51, skills = DIETER_SKILLS, mobs = single,
+		npcs = { { class = 77777, x = 106, y = 100 } },
+		set = { SuppressSelfBuffsInSafeMaps = 0, SafeMapNPCs = "77777" },
+		expect = { "Magma Flow", "Pyroclastic", "Tempering" } },
+	safe_map_empty_markers = { homuntype = 51, skills = DIETER_SKILLS, mobs = single,
+		npcs = { { class = 77777, x = 106, y = 100 } },
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "" },
+		expect = { "Magma Flow", "Pyroclastic", "Tempering" } },
+	safe_map_wrong_coordinates = { homuntype = 51, skills = DIETER_SKILLS, mobs = single,
+		npcs = { { class = 77777, x = 106, y = 100 } },
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "77777@107:100,88888" },
+		expect = { "Magma Flow", "Pyroclastic", "Tempering" } },
+	safe_map_monster_not_npc = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "1002" },
+		expect = { "Magma Flow", "Pyroclastic", "Tempering" } },
+	safe_map_marker_leaves_view = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,
+		npcs = { { class = 77777, x = 106, y = 100 } },
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "77777" },
+		onTick = function(world, now) if now >= 4000 then world[100000001] = nil end end,
+		forbid = { "Magma Flow", "Pyroclastic", "Tempering" }, expect = { "Lava Slide" } },
+	safe_map_reload_clears_detection = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,
+		npcs = { { class = 77777, x = 106, y = 100 } }, reloadAt = 150,
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "77777" },
+		onTick = function(world, now) if now >= 4000 then world[100000001] = nil end end,
+		expect = { "Magma Flow", "Pyroclastic", "Tempering" },
+		checks = {
+			["self buffs resume only after entering the unrecognized map"] = function()
+				for _, cast in ipairs(HarnessCasts) do
+					if cast.skill == MH_MAGMA_FLOW and cast.t < 15900 then return false end
+				end
+				return true
+			end,
+		} },
+	safe_map_owner_buff_kept = { homuntype = 50, skills = SERA_SKILLS, mobs = single,
+		npcs = { { class = 88888, x = 106, y = 100 } },
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "88888" },
+		expect = { "Pain Killer" } },
+	safe_map_invalid_markers = { homuntype = 51, skills = DIETER_SKILLS, mobs = single,
+		npcs = { { class = 77777, x = 106, y = 100 } },
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "77777@oops,0,-1,print(1)" },
+		expect = { "Magma Flow", "Pyroclastic", "Tempering" } },
+	safe_map_manual_self_buff = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,
+		npcs = { { class = 77777, x = 106, y = 100 } },
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "77777" },
+		onTick = function(_, now, _, homun)
+			GetMsg = function()
+				if now >= 5000 and not HarnessSafeMapManualSent then
+					HarnessSafeMapManualSent = true
+					return { SKILL_OBJECT_CMD, 5, MH_MAGMA_FLOW, homun }
+				end
+				return { NONE_CMD }
+			end
+		end,
+		expect = { "Magma Flow" }, forbid = { "Pyroclastic", "Tempering" },
+		checks = {
+			["the only Magma Flow cast was the manual command"] = function()
+				local count = 0
+				for _, cast in ipairs(HarnessCasts) do
+					if cast.skill == MH_MAGMA_FLOW then
+						count = count + 1
+						if cast.t < 5000 then return false end
+					end
+				end
+				return count == 1
+			end,
+		} },
+	safe_map_healing_kept = { homuntype = 1, skills = { "HLIF_HEAL" }, mobs = single,
+		npcs = { { class = 77777, x = 106, y = 100 } },
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "77777", UseAutoHeal = 1, HealOwnerHP = 80 },
+		onTick = function(world, _, owner) world[owner].hp = 1000 end,
+		checks = {
+			["healing requests still reach the server"] = function()
+				for _, cast in ipairs(HarnessCasts) do
+					if cast.skill == HLIF_HEAL and cast.ok then return true end
+				end
+				return false
+			end,
+		} },
+	safe_map_private_self_buffs = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster, private = true,
+		npcs = { { id = 110000099, class = 77777, x = 106, y = 100 } },
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "77777@106:100" },
+		expect = { "Lava Slide" }, forbid = { "Magma Flow", "Pyroclastic", "Tempering" } },
+	safe_map_bayeri_self_buffs = { homuntype = 49, skills = BAYERI_SKILLS, mobs = cluster,
+		npcs = { { class = 77777, x = 106, y = 100 } },
+		set = { SuppressSelfBuffsInSafeMaps = 1, SafeMapNPCs = "77777", UseDamageDanger = 1,
+			UseSteinWandTele = 1, UseBayeriGoldenPherze = 3 },
+		onTick = function(world, now, owner, homun)
+			if now >= 5000 then world[homun].hp = 5000 end
+		end,
+		expect = { "Stahl Horn" }, forbid = { "Angriffs Modus", "Goldene Ferse", "Goldene Tone", "Stein Wand" } },
 	skill_level_recovery = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,
 		checks = {
 			["cached zero stays enabled and recovers after the retry interval"] = function()

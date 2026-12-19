@@ -205,6 +205,29 @@ in 3.4).
 <a id="options-buffs"></a>
 ### 3.4 Buff skills
 
+**Optional safe-map self-buff suppression.** In either configurator, enable
+`SuppressSelfBuffsInSafeMaps` and edit `SafeMapNPCs` (both under **Autobuff Options**).
+The switch defaults to off and the marker list is empty: there is no built-in NPC/city list.
+Use comma/space-separated NPC **sprite/class IDs**, optionally with exact coordinates:
+
+```lua
+SuppressSelfBuffsInSafeMaps = 1
+SafeMapNPCs = "123@100:200, 456" -- syntax example only; replace with your server's markers
+```
+
+To collect markers, enable `LogEnable["AAI_ACTORS"] = 1` in `H_Extra.lua`, reload the AI,
+and inspect a known NPC's log line. In `Actor ... type 123 at 100,200 Is M=0`, use **123**,
+not the runtime number after `Actor`. Turn logging off after collecting the markers.
+A bare ID matches that sprite anywhere; `ID@X:Y` also requires the coordinates.
+Shared sprites or identical coordinates can occur on different maps, so choose markers carefully.
+
+After a visible non-monster marker matches, the homunculus pauses **automatic self-buffs**
+for this AI instance, even when the NPC leaves view. Map changes normally reload the AI and
+clear detection; nothing is saved in `data/`. On a client that does not reload its AI on map
+changes, reload it manually after leaving or disable this option. Unrecognized maps keep normal
+behavior. Manual skills, healing, attacks and buffs aimed at other players are not suppressed.
+This is NPC-based inference, not a direct map-name/safe-map API.
+
 A buff option takes one of these values, which say **when** the skill may be used:
 
 | Value | When |

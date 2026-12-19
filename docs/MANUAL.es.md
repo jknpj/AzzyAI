@@ -120,6 +120,12 @@ Ambas GUIs tienen el selector **Configuración de** en la pestaña Homúnculo. *
 
 ## 4. Comportamiento básico
 
+**Silenciar buffs propios en ciudades (opcional, AzzyAI 2.2.0+):** en **Autobuff Options**,
+activa `SuppressSelfBuffsInSafeMaps` y configura tus marcadores de NPC en `SafeMapNPCs`.
+No se incluyen IDs por defecto. Consulta [la guía de configuración](REFERENCE.es.md#34-habilidades-de-buff)
+para recoger IDs de sprite, indicar coordenadas opcionales y entender los límites de la detección.
+Las habilidades manuales, curaciones, ataques y buffs sobre otros jugadores siguen disponibles.
+
 | Opción | Significado práctico |
 |---|---|
 | `ServerType` | **Official** para oficiales; **Private** para rAthena/Hercules. |

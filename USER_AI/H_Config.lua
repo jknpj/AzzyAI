@@ -53,6 +53,10 @@ UseDieterLavaSlide       = 1
 UseDieterVolcanicAsh     = 1
 DieterLavaSlideLevel     = 10
 UseDefensiveBuff         = 3
+SuppressSelfBuffsInSafeMaps = 0
+-- Player-defined NPC sprite/class markers. Optional coordinates avoid matching the same sprite elsewhere.
+-- Example syntax only: "123@100:200, 456". No markers are enabled by default.
+SafeMapNPCs              = ""
 UseOffensiveBuff         = 3 
 UseProvokeOwner          = 0
 LifEscapeLevel           = 0
