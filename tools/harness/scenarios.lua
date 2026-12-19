@@ -48,6 +48,37 @@ local EIRA_SKILLS = { "MH_LIGHT_OF_REGENE", "MH_OVERED_BOOST", "MH_ERASER_CUTTER
 local ELEANOR_SKILLS = { "MH_STYLE_CHANGE", "MH_SONIC_CLAW", "MH_SILVERVEIN_RUSH", "MH_MIDNIGHT_FRENZY",
 	"MH_TINDER_BREAKER", "MH_CBC", "MH_EQC", "MH_BLAZING_AND_FURIOUS", "MH_THE_ONE_FIGHTER_RISES" }
 
+-- Isolated checks of the real learned-level code. Keep the server's actual skill tree unchanged.
+local function withSkillRecoveryState(check)
+	local names = { "LearnedSkill", "LearnedSkillSaved", "GetLearnedSkillLevel", "GetV",
+		"SkillLevelProbing", "TrustSkillProbe", "ServerType", "UseDieterLavaSlide", "LavaSlideMode",
+		"SaveLearnedSkillCap", "LEARNED_SKILL_RECHECK_SECONDS",
+		"SkillGround", "UpdateTimeoutFile", "AutoSkillCooldown", "AutoSkillTimeout", "AutoSkillCastTimeout",
+		"CastSkill", "CastSkillLevel", "CastSkillMode", "CastSkillTime", "CastSkillState", "CastSkillSP",
+		"CastSkillEnemy", "ComboFollowAt", "ComboSCTimeout", "ComboSVTimeout" }
+	local saved = {}
+	for _, name in ipairs(names) do saved[name] = _G[name] end
+	local realTime = os.time
+	local clock = { now = realTime(), saves = 0 }
+	os.time = function() return clock.now end
+	LearnedSkill, LearnedSkillSaved = {}, {}
+	SkillLevelProbing, TrustSkillProbe, ServerType = 1, -1, SERVER_OFFICIAL
+	LEARNED_SKILL_RECHECK_SECONDS = 3600
+	GetLearnedSkillLevel = function() return 0, true, 10, true end
+	SaveLearnedSkillCap = function(skill, cap)
+		clock.saves = clock.saves + 1
+		LearnedSkillSaved[skill] = { cap, clock.now }
+	end
+	SkillGround = function() clock.casts = (clock.casts or 0) + 1 end
+	UpdateTimeoutFile = function() end
+	AutoSkillCooldown, CastSkill = { [MH_LAVA_SLIDE] = 1 }, 0
+	local ok, result = pcall(check, clock, saved)
+	os.time = realTime
+	for _, name in ipairs(names) do _G[name] = saved[name] end
+	if not ok then error(result) end
+	return result
+end
+
 -- SkillList/SkillInfo against the rAthena skill trees (db/re/homunculus_db.yml): same max levels,
 -- every active skill listed and per-level SkillInfo entries for every level
 local function checkSkillTrees()
@@ -636,11 +667,15 @@ SCENARIOS = {
 	-- Heilige Pferd not learned but enabled: its Lv1-4 have range 1 so the probe can't tell. The AI
 	-- steps down after refusals and remembers it in data/; after a map change (AI reload) it doesn't
 	-- try again until LEARNED_SKILL_RECHECK_SECONDS have passed.
-	bayeri_pferd_unlearned = { homuntype = 49, mobs = cluster, maxRefused = 8, ticks = 500, reloadAt = 400,
+	bayeri_pferd_unlearned = { homuntype = 49, mobs = { {102,100}, {102,101}, {102,99} },
+		maxRefused = 8, ticks = 500, reloadAt = 400,
 		-- a pair of low-DEF monsters would not get Pferd (BAYERI_PAIR_MIN_DEF); these scenarios need the attempts
 		afterLoad = function() local i = {} for k, v in ipairs(MobInfo[1002]) do i[k] = v end i[7] = 300 MobInfo[1002] = i end,
 		skills = { "MH_STAHL_HORN", "MH_GOLDENE_FERSE", "MH_ANGRIFFS_MODUS", "MH_STEINWAND", "MH_GOLDENE_TONE" },
-		set = { UseBayeriHeiligePferd = 1, UseBayeriHailegeStar = 0 },
+		-- Exhaust the level ladder even after scoring uses the actual low level: Stahl Horn would
+		-- otherwise win against Lv1 Pferd, leaving its last (unattempted) level unknown.
+		set = { UseBayeriHeiligePferd = 1, UseBayeriHailegeStar = 0, UseBayeriStahlHorn = 0,
+			UseBayeriGlanzenSpies = 0, AutoMobCount = 1 },
 		forbid = { "Heilige Pferd" },
 		checks = {
 			["no refused casts after reload"] = function() return HarnessRefusedSince(1000 + 399 * 100) == 0 end,
@@ -655,6 +690,247 @@ SCENARIOS = {
 		checks = {
 			["private Lava Slide AoE stays 7x7 (rAthena Unit Layout 3)"] = function()
 				return GetSkillAoESize(MH_LAVA_SLIDE, 1) == 7 and GetSkillAoESize(MH_LAVA_SLIDE, 10) == 7
+			end,
+		} },
+	skill_level_recovery = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,
+		checks = {
+			["cached zero stays enabled and recovers after the retry interval"] = function()
+				return withSkillRecoveryState(function(clock)
+					local skill = MH_LAVA_SLIDE
+					LearnedSkillSaved[skill] = { 0, clock.now - 3600 }
+					UseDieterLavaSlide = 1
+					LintSkillOptions(MyID, "")
+					return UseDieterLavaSlide == 1 and GetCastableSkillLevel(skill, 10) == 1
+				end)
+			end,
+			["retry becomes available without a map change"] = function()
+				return withSkillRecoveryState(function(clock)
+					local skill = MH_LAVA_SLIDE
+					LearnedSkillSaved[skill] = { 0, clock.now }
+					local waiting = GetCastableSkillLevel(skill, 10) == 0
+					clock.now = clock.now + 3600
+					return waiting and GetCastableSkillLevel(skill, 10) == 1
+				end)
+			end,
+			["eligibility checks do not consume or persist a level-up attempt"] = function()
+				return withSkillRecoveryState(function(clock)
+					local skill = MH_LAVA_SLIDE
+					LearnedSkillSaved[skill] = { 2, clock.now - 3600 }
+					return GetCastableSkillLevel(skill, 10) == 3
+						and GetCastableSkillLevel(skill, 10) == 3 and clock.saves == 0
+				end)
+			end,
+			["a paused attack is not offered ahead of usable attack skills"] = function()
+				return withSkillRecoveryState(function(clock)
+					LearnedSkillSaved[MH_LAVA_SLIDE] = { 0, clock.now }
+					UseDieterLavaSlide = 1
+					LavaSlideMode = 0
+					for _, candidate in ipairs(GetTargetedSkills(MyID)) do
+						if candidate[2] == MH_LAVA_SLIDE then return false end
+					end
+					return true
+				end)
+			end,
+			["only an actual cast consumes the probe; refusals wait before retrying"] = function()
+				return withSkillRecoveryState(function(clock)
+					local skill = MH_LAVA_SLIDE
+					LearnedSkillSaved[skill] = { 0, clock.now - 3600 }
+					if DoSkill(skill, 10, MyID) ~= 1 or clock.saves ~= 1 or clock.casts ~= 1 then return false end
+					SkillCastResult(skill, 1, false)
+					if GetCastableSkillLevel(skill, 10) ~= 0 then return false end
+					clock.now = clock.now + 3600
+					return GetCastableSkillLevel(skill, 10) == 1
+				end)
+			end,
+			["low SP does not consume a pending recovery attempt"] = function()
+				return withSkillRecoveryState(function(clock, saved)
+					local skill = MH_LAVA_SLIDE
+					LearnedSkillSaved[skill] = { 0, clock.now - 3600 }
+					GetV = function(v, id, ...)
+						if v == V_SP and id == MyID then return 0 end
+						return saved.GetV(v, id, ...)
+					end
+					return DoSkill(skill, 10, MyID) == 0 and clock.saves == 0
+						and GetCastableSkillLevel(skill, 10) == 1
+				end)
+			end,
+			["a successful recovery persists its level and permits further recovery"] = function()
+				return withSkillRecoveryState(function(clock)
+					local skill = MH_LAVA_SLIDE
+					LearnedSkillSaved[skill] = { 0, clock.now - 3600 }
+					if DoSkill(skill, 10, MyID) ~= 1 then return false end
+					SkillCastResult(skill, 1, true)
+					return GetSkillLevelCap(skill) == 1 and LearnedSkillSaved[skill][1] == 1
+						and GetCastableSkillLevel(skill, 10) == 2
+				end)
+			end,
+			["never-probe still clamps an excessive level to the catalog"] = function()
+				return withSkillRecoveryState(function()
+					SkillLevelProbing = 0
+					return GetCastableSkillLevel(MH_LAVA_SLIDE, 99) == 10
+				end)
+			end,
+			["malformed saved levels are ignored"] = function()
+				return withSkillRecoveryState(function(clock)
+					local skill = MH_LAVA_SLIDE
+					for _, bad in ipairs({ -1, 1.5, "0", false, math.huge, 0/0 }) do
+						LearnedSkill = {}
+						LearnedSkillSaved[skill] = { bad, clock.now }
+						if GetSkillLevelCap(skill) ~= 10 then return false end
+					end
+					return true
+				end)
+			end,
+			["a malformed cache does not prevent saving a valid learned level"] = function()
+				return withSkillRecoveryState(function(clock, saved)
+					LearnedSkillSaved = { broken = false, [MH_MAGMA_FLOW] = { false, clock.now } }
+					saved.SaveLearnedSkillCap(MH_LAVA_SLIDE, 2)
+					LearnedSkillSaved = nil
+					GetSkillLevelCap(MH_LAVA_SLIDE)
+					return LearnedSkill[MH_LAVA_SLIDE].cap == 2
+				end)
+			end,
+			["a non-table cache is ignored"] = function()
+				return withSkillRecoveryState(function()
+					LearnedSkillSaved = "invalid"
+					return GetSkillLevelCap(MH_LAVA_SLIDE) == 10
+				end)
+			end,
+			["a backwards wall clock cannot suppress retries indefinitely"] = function()
+				return withSkillRecoveryState(function(clock)
+					local skill = MH_LAVA_SLIDE
+					LearnedSkillSaved[skill] = { 0, clock.now + 86400 }
+					GetSkillLevelCap(skill)
+					clock.now = clock.now + 3600
+					return GetCastableSkillLevel(skill, 10) == 1
+				end)
+			end,
+			["a backwards wall clock during a session also bounds the retry delay"] = function()
+				return withSkillRecoveryState(function(clock)
+					LearnedSkillSaved[MH_LAVA_SLIDE] = { 0, clock.now }
+					GetSkillLevelCap(MH_LAVA_SLIDE)
+					clock.now = clock.now - 86400
+					GetSkillLevelCap(MH_LAVA_SLIDE)
+					clock.now = clock.now + 3600
+					return GetCastableSkillLevel(MH_LAVA_SLIDE, 10) == 1
+				end)
+			end,
+			["SP exactly at the cast cost does not lower the learned level"] = function()
+				return withSkillRecoveryState(function(_, saved)
+					local skill = MH_LAVA_SLIDE
+					GetV = function(v, id, ...)
+						if v == V_SP and id == MyID then return GetSkillInfo(skill, 3, 10) end
+						return saved.GetV(v, id, ...)
+					end
+					GetSkillLevelCap(skill)
+					SkillCastResult(skill, 10, false)
+					SkillCastResult(skill, 10, false)
+					return LearnedSkill[skill].cap == 10
+				end)
+			end,
+			["invalid client answers are not exact learned levels, including on private servers"] = function()
+				return withSkillRecoveryState(function(_, saved)
+					GetLearnedSkillLevel = saved.GetLearnedSkillLevel
+					for _, server in ipairs({ SERVER_OFFICIAL, SERVER_PRIVATE }) do
+						ServerType = server
+						local answers = { false, 0, -1, "8", math.huge, 1.5 }
+						for i = 0, #answers do
+							local answer = answers[i] -- index zero also checks a missing (nil) answer
+							LearnedSkill = {}
+							GetV = function(v, id, ...)
+								if v == V_SKILLATTACKRANGE_LEVEL then return answer end
+								return saved.GetV(v, id, ...)
+							end
+							local cap = GetSkillLevelCap(MH_LAVA_SLIDE)
+							if cap ~= 10 or LearnedSkill[MH_LAVA_SLIDE].exact then return false end
+						end
+					end
+					return true
+				end)
+			end,
+			["an exact unlearned skill remains disabled without recovery probes"] = function()
+				return withSkillRecoveryState(function()
+					GetLearnedSkillLevel = function() return 0, true, 10 end
+					ServerType = SERVER_PRIVATE
+					UseDieterLavaSlide = 1
+					LintSkillOptions(MyID, "")
+					return UseDieterLavaSlide == 0 and GetCastableSkillLevel(MH_LAVA_SLIDE, 10) == 0
+				end)
+			end,
+		} },
+	dieter_buff_exact_sp = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,
+		sp = 50, spregen = 0,
+		set = { OldHomunType = 0, UseDieterMagmaFlow = 3, UseDieterGraniticArmor = 0,
+			UseDieterPyroclastic = 0, UseDieterTempering = 0, UseDieterLavaSlide = 0,
+			UseDieterVolcanicAsh = 0, UseDieterBlastForge = 0 },
+		forbid = { "Magma Flow" },
+		checks = {
+			["SP-skipped Magma Flow never acquires a phantom duration"] = function()
+				return SOffensiveTimeout <= GetTick()
+			end,
+		} },
+	-- Real startup/cache/cast path: a poisoned zero must recover without deleting user files.
+	dieter_cached_zero_recovery = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,
+		probeFiller = { "MH_LAVA_SLIDE" },
+		set = { LavaSlideMode = 0, UseDieterLavaSlide = 1, OldHomunType = 0 },
+		afterLoad = function()
+			local f = assert(io.open("./AI/USER_AI/data/H_2000001Skills.lua", "w"))
+			f:write("LearnedSkillSaved["..MH_LAVA_SLIDE.."]={0,"..(os.time() - 3600).."}\n")
+			f:close()
+		end,
+		expect = { "Lava Slide" },
+		checks = {
+			["startup did not disable the configured skill"] = function()
+				return UseDieterLavaSlide == 1 and LearnedSkill[MH_LAVA_SLIDE].cap > 0
+			end,
+		} },
+	dieter_runtime_zero_recovery = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,
+		probeFiller = { "MH_LAVA_SLIDE" },
+		set = { LavaSlideMode = 0, UseDieterLavaSlide = 1, OldHomunType = 0 },
+		afterLoad = function()
+			LearnedSkillSaved = { [MH_LAVA_SLIDE] = { 0, os.time() } }
+		end,
+		onTick = function(_, now)
+			if now >= 8000 and not HarnessRecoveryClockAdvanced then
+				local realTime = os.time
+				os.time = function(t) return realTime(t) + (t and 0 or 3600) end
+				HarnessRecoveryClockAdvanced = true
+			end
+		end,
+		expect = { "Lava Slide" },
+		checks = {
+			["no cast before the retry interval, recovery without reload afterwards"] = function()
+				local found = false
+				for _, cast in ipairs(HarnessCasts) do
+					if cast.skill == MH_LAVA_SLIDE then
+						if cast.t < 8000 then return false end
+						found = true
+					end
+				end
+				return found and LearnedSkill[MH_LAVA_SLIDE].cap > 0
+			end,
+		} },
+	dieter_paused_buffs = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,
+		set = { UseDieterMagmaFlow = 3, UseDieterGraniticArmor = 3,
+			UseDieterPyroclastic = 3, UseDieterTempering = 3 },
+		afterLoad = function()
+			-- Preserve configured options, but remember recent refusals until the retry deadline.
+			local realLint = LintSkillOptions
+			LintSkillOptions = function(...)
+				local log = realLint(...)
+				for _, skill in ipairs({ MH_MAGMA_FLOW, MH_GRANITIC_ARMOR, MH_PYROCLASTIC, MH_TEMPERING }) do
+					LearnedSkill[skill] = { cap = 0, upper = 10, exact = false, ok = 0, rejects = 0,
+						probeUp = false, recheckAt = os.time() + 3600 }
+				end
+				return log
+			end
+		end,
+		expect = { "Lava Slide" },
+		forbid = { "Magma Flow", "Granitic Armor", "Pyroclastic", "Tempering" },
+		checks = {
+			["skipped buffs do not create active-buff timers or starve attacks"] = function()
+				return SOffensiveTimeout <= GetTick() and SDefensiveTimeout <= GetTick()
+					and SOwnerBuffTimeout <= GetTick() and SOwner2ndBuffTimeout <= GetTick()
 			end,
 		} },
 	-- The official client answers some learned skills with the "not learned" filler (see
@@ -709,16 +985,16 @@ SCENARIOS = {
 				LearnedSkill[skill] = saved
 				return zero
 			end,
-			["the startup lint disables it only after the level reached 0"] = function()
+			["the startup lint preserves the option while a refused skill waits for retry"] = function()
 				local saved = LearnedSkill[MH_LAVA_SLIDE]
 				UseDieterLavaSlide = 1
-				LearnedSkill[MH_LAVA_SLIDE] = { cap = 0, upper = 0, exact = false, ok = 0, rejects = 0,
+				LearnedSkill[MH_LAVA_SLIDE] = { cap = 0, upper = 10, exact = false, ok = 0, rejects = 0,
 					probeUp = false, unproven = true }
 				local log = LintSkillOptions(MyID, "")
-				local disabled = UseDieterLavaSlide == 0
-				local explained = log:find("refused every level", 1, true) ~= nil
+				local enabled = UseDieterLavaSlide == 1
+				local explained = log:find("retry", 1, true) ~= nil
 				LearnedSkill[MH_LAVA_SLIDE] = saved
-				return disabled and explained
+				return enabled and explained
 			end,
 		} },
 	dieter_tempering_refusal = { homuntype = 51, skills = DIETER_SKILLS, mobs = cluster,

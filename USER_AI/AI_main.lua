@@ -2421,8 +2421,11 @@ function DoAutoBuffs(buffmode)
 	if (UseProvokeOwner == buffmode and ProvokeOwnerTimeout ~=-1) then
 		if (GetTick() > ProvokeOwnerTimeout) then
 			local skill,level= GetProvokeSkill(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if (skill <= 0) then
 				ProvokeOwnerTimeout = -1
+			elseif level == 0 then
+				-- Waiting for the next learned-level retry.
 			elseif (GetSkillInfo(skill,3,level) <= GetV(V_SP,MyID)) then
 				MyBuffSPCosts["ProvokeOwner"]=GetSkillInfo(skill,3,level)
 				if MyASAPBuffs[3]==skill and buffmode==3 then
@@ -2445,6 +2448,7 @@ function DoAutoBuffs(buffmode)
 		if TraceAIEnabled ~= 0 then TraceAI("offensive owner ~= -1") end
 		if (GetTick() > OffensiveOwnerTimeout) then
 			local skill,level,opt = GetOffensiveOwnerSkill(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if TraceAIEnabled ~= 0 then TraceAI("timeout ok "..opt.." "..FormatSkill(skill,level).." "..buffmode) end
 			if (skill <= 0) then
 				OffensiveOwnerTimeout = -1
@@ -2472,6 +2476,7 @@ function DoAutoBuffs(buffmode)
 		if TraceAIEnabled ~= 0 then TraceAI("defensive owner ~= -1") end
 		if (GetTick() > DefensiveOwnerTimeout)  and (DefensiveBuffOwnerMobbed==0 or (DefensiveBuffOwnerMobbed <= GetAggroCount(OwnerID) and HPPercent(OwnerID) < DefensiveBuffOwnerHP)) then
 			local skill,level,opt = GetDefensiveOwnerSkill(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if TraceAIEnabled ~= 0 then TraceAI("timeout ok "..opt.." "..FormatSkill(skill,level).." "..buffmode) end
 			if (skill <= 0) then
 				DefensiveOwnerTimeout = -1
@@ -2499,6 +2504,7 @@ function DoAutoBuffs(buffmode)
 		if TraceAIEnabled ~= 0 then TraceAI("other owner ~= -1 "..GetTick().." "..OtherOwnerTimeout) end
 		if (GetTick() > OtherOwnerTimeout) then
 			local skill,level,opt = GetOtherOwnerSkill(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if TraceAIEnabled ~= 0 then TraceAI("timeout ok "..opt.." "..FormatSkill(skill,level).." "..buffmode) end
 			if (skill <= 0) then
 				OtherOwnerTimeout = -1
@@ -2526,31 +2532,39 @@ function DoAutoBuffs(buffmode)
 	if (UseProvokeSelf == buffmode and ProvokeSelfTimeout ~=-1) then
 		if (GetTick() > ProvokeSelfTimeout) then
 			local skill,level = GetProvokeSkill(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if (skill <= 0) then
 				ProvokeSelfTimeout = -1
+			elseif level == 0 then
+				-- Waiting for the next learned-level retry.
 			elseif (GetSkillInfo(skill,3,level) <= GetV(V_SP,MyID)) then
 				--MyState=PROVOKE_ST
 				--OnPROVOKE_ST()
 				--return
-				DoSkill(skill,level,MyID)
-				ProvokeSelfTimeout = GetTick()+GetSkillInfo(skill,8,level)
-				return
+				local castlvl = DoSkill(skill,level,MyID) or 0
+				if castlvl > 0 then
+					ProvokeSelfTimeout = GetTick()+GetSkillInfo(skill,8,castlvl)
+					return
+				end
 			end
 		end
 	end
 	if (UseOffensiveBuff == buffmode and QuickenTimeout ~=-1) then
 		if (GetTick() > QuickenTimeout) then
 			local skill,level = GetQuickenSkill(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if (skill<=0) then
 				QuickenTimeout = -1
 			elseif level==0 then
 				 -- skill in cooldown
 			else
 				if (GetSkillInfo(skill,3,level) <= GetV(V_SP,MyID)) then
-					DoSkill(skill,level,MyID,2)
-					QuickenTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,level)
-					UpdateTimeoutFile()
-					return
+					local castlvl = DoSkill(skill,level,MyID,2) or 0
+					if castlvl > 0 then
+						QuickenTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,castlvl)
+						UpdateTimeoutFile()
+						return
+					end
 				end
 			end
 		end
@@ -2559,6 +2573,7 @@ function DoAutoBuffs(buffmode)
 	if (UseDefensiveBuff == buffmode and GuardTimeout ~=-1) then
 		if (GetTick() > GuardTimeout) then
 			local skill,level = GetGuardSkill(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if (skill <= 0) then
 				GuardTimeout = -1
 			elseif level==0 then
@@ -2569,14 +2584,16 @@ function DoAutoBuffs(buffmode)
 					spreq=spreq+120
 				end
 				if spreq <= GetV(V_SP,MyID) then
-					if DoSkill(skill,level,MyID,1) ~= 0 then
-						GuardTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,level)
+					local castlvl = DoSkill(skill,level,MyID,1) or 0
+					if castlvl > 0 then
+						GuardTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,castlvl)
 						UpdateTimeoutFile()
 					end
 				end
 			elseif (GetSkillInfo(skill,3,level) <= GetV(V_SP,MyID)) then
-				if DoSkill(skill,level,MyID,1) ~= 0 then
-					GuardTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,level)
+				local castlvl = DoSkill(skill,level,MyID,1) or 0
+				if castlvl > 0 then
+					GuardTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,castlvl)
 					UpdateTimeoutFile()
 					return
 				end
@@ -2586,6 +2603,7 @@ function DoAutoBuffs(buffmode)
 	if SOffensiveTimeout ~=-1 then
 		if (GetTick() > SOffensiveTimeout) then
 			local skill,level,opt = GetSOffensiveSkill(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if (skill <= 0) then
 				SOffensiveTimeout = -1
 			elseif level==0 or opt~=buffmode then
@@ -2594,11 +2612,11 @@ function DoAutoBuffs(buffmode)
 				MyBuffSPCosts["SOffensive"]=GetSkillInfo(skill,3,level)
 				-- DoSkill may lower the level to the learned one; time the buff by what was cast
 				local castlvl = DoSkill(skill,level,MyID,4) or 0
-				if castlvl > 0 then level = castlvl end
-				SOffensiveTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,level)		
-				--logappend("AAI_SKILL",skill.."|"..level.."|"..GetSkillInfo(skill,8,level).."|"..SOffensiveTimeout)
-				UpdateTimeoutFile()
-				return
+				if castlvl > 0 then
+					SOffensiveTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,castlvl)
+					UpdateTimeoutFile()
+					return
+				end
 			end
 		end
 	end
@@ -2606,6 +2624,7 @@ function DoAutoBuffs(buffmode)
 		if TraceAIEnabled ~= 0 then TraceAI("sdefensive ~= -1") end
 		if (GetTick() > SDefensiveTimeout) then
 			local skill,level,opt = GetSDefensiveSkill(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if TraceAIEnabled ~= 0 then TraceAI("timeout ok "..opt.." "..FormatSkill(skill,level).." "..buffmode) end
 			if (skill <= 0) then
 				SDefensiveTimeout = -1
@@ -2614,16 +2633,18 @@ function DoAutoBuffs(buffmode)
 			elseif (GetSkillInfo(skill,3,level) <= GetV(V_SP,MyID)) then
 				MyBuffSPCosts["SDefensive"]=GetSkillInfo(skill,3,level)
 				local castlvl = DoSkill(skill,level,MyID,5) or 0
-				if castlvl > 0 then level = castlvl end
-				SDefensiveTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,level)
-				UpdateTimeoutFile()
-				return
+				if castlvl > 0 then
+					SDefensiveTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,castlvl)
+					UpdateTimeoutFile()
+					return
+				end
 			end
 		end
 	end
 	if SOwnerBuffTimeout ~=-1 then
 		if (GetTick() > SOwnerBuffTimeout) then
 			local skill,level,opt = GetSOwnerBuffSkill(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if (skill <= 0) then
 				SOwnerBuffTimeout = -1
 			elseif level==0 or opt ~=buffmode then
@@ -2631,16 +2652,18 @@ function DoAutoBuffs(buffmode)
 			elseif (GetSkillInfo(skill,3,level) <= GetV(V_SP,MyID)) then
 				MyBuffSPCosts["SOwnerBuff"]=GetSkillInfo(skill,3,level)
 				local castlvl = DoSkill(skill,level,MyID,6) or 0
-				if castlvl > 0 then level = castlvl end
-				SOwnerBuffTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,level)
-				UpdateTimeoutFile()
-				return
+				if castlvl > 0 then
+					SOwnerBuffTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,castlvl)
+					UpdateTimeoutFile()
+					return
+				end
 			end
 		end
 	end
 	if SOwner2ndBuffTimeout ~=-1 then
 		if (GetTick() > SOwner2ndBuffTimeout) then
 			local skill,level,opt = GetSOwner2ndBuffSkill(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if (skill <= 0) then
 				SOwner2ndBuffTimeout = -1
 			elseif level==0 or opt ~=buffmode then
@@ -2648,24 +2671,28 @@ function DoAutoBuffs(buffmode)
 			elseif (GetSkillInfo(skill,3,level) <= GetV(V_SP,MyID)) then
 				MyBuffSPCosts["SOwnerBuff"]=GetSkillInfo(skill,3,level)
 				local castlvl = DoSkill(skill,level,MyID,6) or 0
-				if castlvl > 0 then level = castlvl end
-				SOwner2ndBuffTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,level)
-				UpdateTimeoutFile()
-				return
+				if castlvl > 0 then
+					SOwner2ndBuffTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,castlvl)
+					UpdateTimeoutFile()
+					return
+				end
 			end
 		end
 	end
 	if UseBayeriSteinWand == buffmode and SteinWandTimeout~=-1 then
-		if GetTick() > SteinWandTimeout  then
+		if GetTick() > SteinWandTimeout and IsSkillReady(MH_STEINWAND) then
 			if MyHomunType~=BAYERI then
 				SteinWandTimeout=-1
 			else
+				local level = GetCastableSkillLevel(MH_STEINWAND, BayeriSteinWandLevel)
 				if ((GetAggroCount(MyID) >= UseSteinWandSelfMob and UseSteinWandSelfMob~=0) or (GetAggroCount(OwnerID) >= UseSteinWandOwnerMob and UseSteinWandOwnerMob~=0))
-					and GetSkillInfo(MH_STEINWAND,3,BayeriSteinWandLevel) <= GetV(V_SP,MyID) then
-					DoSkill(MH_STEINWAND,BayeriSteinWandLevel,MyID,10)
-					-- the wall breaks after 4+lv hits, so retry once the reuse delay is over instead of waiting the whole duration
-					SteinWandTimeout=AutoSkillCastTimeout+GetSkillInfo(MH_STEINWAND,9,BayeriSteinWandLevel)
-					return
+					and level > 0 and GetSkillInfo(MH_STEINWAND,3,level) <= GetV(V_SP,MyID) then
+					local castlvl = DoSkill(MH_STEINWAND,level,MyID,10) or 0
+					if castlvl > 0 then
+						-- the wall breaks after 4+lv hits; use its actual level's reuse delay.
+						SteinWandTimeout=AutoSkillCastTimeout+GetSkillInfo(MH_STEINWAND,9,castlvl)
+						return
+					end
 				end
 			end
 		end
@@ -2677,10 +2704,11 @@ function DoAutoBuffs(buffmode)
 			if (reportedMercType~=4 and profileMagnificatLevel==nil) then
 				MagTimeout = -1
 			elseif (40 <= GetV(V_SP,MyID) and (profileMagnificatLevel~=nil or level ~=0)) then
-				DoSkill(MER_MAGNIFICAT,profileMagnificatLevel or 1,MyID,3)
-				MagTimeout = GetTick() + 34000
-				UpdateTimeoutFile()
-				return
+				if (DoSkill(MER_MAGNIFICAT,profileMagnificatLevel or 1,MyID,3) or 0) > 0 then
+					MagTimeout = GetTick() + 34000
+					UpdateTimeoutFile()
+					return
+				end
 			end
 		end
 	end
@@ -2688,6 +2716,7 @@ function DoAutoBuffs(buffmode)
 		if TraceAIEnabled ~= 0 then TraceAI("tick:"..GetTick().."SightTimeout"..SightTimeout) end
 		if (GetTick() > SightTimeout) then
 			local skill,level,opt = GetSightOrAoE(MyID)
+			if skill > 0 then level = GetCastableSkillLevel(skill, level) end
 			if (skill <= 0) then
 				SightTimeout = -1
 			elseif level==0 or opt~=buffmode then
@@ -2709,9 +2738,11 @@ function DoAutoBuffs(buffmode)
 					return OnPROVOKE_ST()
 				end				
 				else
-					DoSkill(skill,level,MyID,7)
-					SightTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,level)
-					return
+					local castlvl = DoSkill(skill,level,MyID,7) or 0
+					if castlvl > 0 then
+						SightTimeout = AutoSkillCastTimeout + GetSkillInfo(skill,8,castlvl)
+						return
+					end
 				end
 			end
 		end
@@ -2879,23 +2910,26 @@ function OnPROVOKE_ST()
 	local tx,ty=GetV(V_POSITION,MyPEnemy)
 	if IsInAttackSight(MyID,MyPEnemy,MyPSkill,MyPSkillLevel) then
 		
+		local castlvl = DoSkill(MyPSkill,MyPSkillLevel,MyPEnemy,MyPMode) or 0
 		-- PMode 7 = Sight / AoE-as-buff (Poison Mist, Lava Slide), 9 = Provoke on the owner,
 		-- the same numbers FailSkillUse() uses
-		if MyPMode == 7 then
-			SightTimeout = GetTick()+GetSkillInfo(MyPSkill,8,MyPSkillLevel)
-		elseif MyPMode== 9 then
-			ProvokeOwnerTimeout = GetTick()+GetSkillInfo(MyPSkill,8,MyPSkillLevel)
-		elseif MyPMode== 11 then
-			OffensiveOwnerTimeout = GetTick()+GetSkillInfo(MyPSkill,8,MyPSkillLevel)
-		elseif MyPMode== 12 then
-			DefensiveOwnerTimeout = GetTick()+GetSkillInfo(MyPSkill,8,MyPSkillLevel)
-		elseif MyPMode== 13 then
-			OtherOwnerTimeout = GetTick()+GetSkillInfo(MyPSkill,8,MyPSkillLevel)
-		elseif IsPlayer(MyPMode) then -- to detect painkiller-friends, in which case PMode is the id of the friend
-			PKFriendsTimeout[MyPMode]=GetTick()+GetSkillInfo(MyPSkill,8,MyPSkillLevel)	
+		-- A skipped request must not create a phantom buff lasting minutes.
+		if castlvl > 0 then
+			if MyPMode == 7 then
+				SightTimeout = GetTick()+GetSkillInfo(MyPSkill,8,castlvl)
+			elseif MyPMode== 9 then
+				ProvokeOwnerTimeout = GetTick()+GetSkillInfo(MyPSkill,8,castlvl)
+			elseif MyPMode== 11 then
+				OffensiveOwnerTimeout = GetTick()+GetSkillInfo(MyPSkill,8,castlvl)
+			elseif MyPMode== 12 then
+				DefensiveOwnerTimeout = GetTick()+GetSkillInfo(MyPSkill,8,castlvl)
+			elseif MyPMode== 13 then
+				OtherOwnerTimeout = GetTick()+GetSkillInfo(MyPSkill,8,castlvl)
+			elseif IsPlayer(MyPMode)==1 then -- painkiller-friends: PMode is the friend's id
+				PKFriendsTimeout[MyPMode]=GetTick()+GetSkillInfo(MyPSkill,8,castlvl)
+			end
+			UpdateTimeoutFile()
 		end
-		DoSkill(MyPSkill,MyPSkillLevel,MyPEnemy,MyPMode)
-		UpdateTimeoutFile()
 		MyState=MyPState
 		if TraceAIEnabled ~= 0 then TraceAI("PROVOKE_ST -> IDLE_ST - Buff/AoE okay"..MyState) end
 		MyDestX,MyDestY,MyPEnemy,MyPSkill,MyPState,MyPSkillLevel,MyPMode=0,0,0,0,0,0,0

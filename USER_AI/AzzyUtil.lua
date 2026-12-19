@@ -3394,6 +3394,12 @@ function GetTargetedSkills(myid)
     NewMobatk={CLASS_NEW_MOB,s,l}
 	local result={Mainatk,Satk,ComboAtk,GrappleAtk,Mobatk,Debuffatk,Minionatk,NewSAtk,NewMobatk}
 	for _, candidate in ipairs(result) do
+		-- Score/range/SP checks must see the level that can actually be requested. In particular,
+		-- a temporarily suppressed skill must not win selection and starve usable alternatives.
+		if candidate[2] ~= 0 and candidate[3] ~= nil and candidate[3] > 0 then
+			candidate[3] = GetCastableSkillLevel(candidate[2], candidate[3])
+			if candidate[3] <= 0 then candidate[2] = 0 end
+		end
 		if candidate[2] ~= 0 and candidate[2] ~= MH_SONIC_CRAW and candidate[2] ~= MH_TINDER_BREAKER
 			and (candidate[1] == MAIN_ATK or candidate[1] == S_ATK
 			or IsMobSkillType(candidate[1]) or candidate[1] == CLASS_NEW_S) then
@@ -3515,6 +3521,15 @@ function DoSkill(skill,level,target,mode,targx,targy)
 	if GetV(V_SP,MyID) <= GetSkillInfo(skill,3,level) then
 		if TraceAIEnabled ~= 0 then TraceAI("DoSkill: "..FormatSkill(skill,level).." skipped, SP not above cost") end
 		return 0
+	end
+	-- Eligibility queries must not spend a level-up probe. Consume it only when a cast is
+	-- actually requested, after the SP check, so low SP or range checks cannot lose recovery.
+	local learned = SkillLevelProbing ~= 0 and LearnedSkill[skill]
+	if learned and learned.cap ~= nil and level > learned.cap then
+		learned.probeUp = false
+		learned.recheckAt = os.time() + LEARNED_SKILL_RECHECK_SECONDS
+		SaveLearnedSkillCap(skill, learned.cap)
+		logappend("AAI_SKILLFAIL", "Trying "..FormatSkill(skill, level).." in case it was levelled up")
 	end
 	if TraceAIEnabled ~= 0 then TraceAI("doskill called skill:"..skill.."level:"..level.."target"..tostring(target)) end
 	-- SP before the request, so the skill watcher can spot the cost even if SP regen lands in between
@@ -3913,7 +3928,14 @@ end
 -- for learned skills, but table range + 1 for skills that are not learned (Xeno Slasher 8 instead
 -- of 7, Silent Breeze 6/8/10 instead of 5/7/9), or a flat 8 where the table range is off (The One
 -- Fighter Rises). A plain 1 stays ambiguous (Flitting, Moonlight... report 1 when learned).
+local function validSkillProbeAnswer(r, skill, level)
+	if type(r) ~= "number" or r < 0 or r >= math.huge or r ~= math.floor(r) then return false end
+	-- Self-targeted buffs legitimately have range zero (Stein Wand, Magma Flow...).
+	return r > 0 or (SkillInfo[skill] ~= nil and GetSkillInfo(skill, 2, level) == 0)
+end
+
 function ProbeAnswerPlausible(skillID, level, r)
+    if not validSkillProbeAnswer(r, skillID, level) then return false end
     if r == 1 or not SkillProbeUntrusted() then
         return true
     end
@@ -3963,9 +3985,11 @@ function GetLearnedSkillLevel(myid, skillID)
     -- Loop downwards from the max level to find the actual learned level.
     local ambiguous = 0
     local filler = false
+    local invalid = false
     for level = maxLevel, 1, -1 do
         -- It returns 1 if the skill is NOT known at this level.
         local r = GetV(V_SKILLATTACKRANGE_LEVEL, myid, skillID, level)
+        if not validSkillProbeAnswer(r, skillID, level) then invalid = true end
         if r ~= 1 and ProbeAnswerPlausible(skillID, level, r) then
             return level, true, maxLevel
         end
@@ -3979,6 +4003,11 @@ function GetLearnedSkillLevel(myid, skillID)
         end
     end
 
+    -- A missing/malformed API answer is not proof that a skill is absent, even on private
+    -- clients. Try the catalog maximum and let actual cast results refine this uncertain cap.
+    if invalid then
+        return maxLevel, false, maxLevel, true
+    end
     if ambiguous > 0 and not filler then
         return ambiguous, false, maxLevel
     end
@@ -3993,6 +4022,7 @@ end
 --   ok       highest level seen succeeding this session (never step below it)
 --   rejects  consecutive refused casts at the current cap
 --   probeUp  may try cap+1 once (the skill may have been levelled since it was saved)
+--   recheckAt wall-clock deadline for the next bounded level-up attempt, also during a session
 -- Skills whose level can't be probed (range 1) are saved per owner in data/H_<owner>Skills.lua as
 -- {cap, os.time() of the last check}, so the stepping down isn't repeated on every map change and
 -- the level-up try happens at most once per LEARNED_SKILL_RECHECK_SECONDS.
@@ -4005,19 +4035,44 @@ function LearnedSkillFile()
 	return ConfigPath.."data/H_"..OwnerID.."Skills.lua"
 end
 
+local function loadLearnedSkills()
+	if LearnedSkillSaved == nil then
+		LearnedSkillSaved = {}
+		pcall(dofile, LearnedSkillFile())
+	end
+	if type(LearnedSkillSaved) ~= "table" then LearnedSkillSaved = {} end
+end
+
+local function validSavedSkillCap(saved)
+	return type(saved) == "table" and type(saved[1]) == "number" and saved[1] >= 0
+		and saved[1] < math.huge and saved[1] == math.floor(saved[1])
+end
+
+local function savedSkillTime(saved)
+	local stamp = tonumber(saved[2])
+	if stamp == nil or stamp ~= stamp or stamp < 0 or stamp >= math.huge then return 0 end
+	return stamp
+end
+
 function SaveLearnedSkills()
+	loadLearnedSkills()
 	local OutFile = io.open(LearnedSkillFile(), "w")
 	if OutFile == nil then
 		logappend("AAI_ERROR", "Failed to save learned skill levels for owner "..OwnerID)
 		return
 	end
 	for skill, saved in pairs(LearnedSkillSaved) do
-		OutFile:write("LearnedSkillSaved["..skill.."]={"..saved[1]..","..saved[2].."}\n")
+		-- Ignore malformed legacy entries rather than crashing the next otherwise valid save.
+		if type(skill) == "number" and skill > 0 and skill < math.huge
+			and skill == math.floor(skill) and validSavedSkillCap(saved) then
+			OutFile:write("LearnedSkillSaved["..skill.."]={"..saved[1]..","..savedSkillTime(saved).."}\n")
+		end
 	end
 	OutFile:close()
 end
 
 function SaveLearnedSkillCap(skill, cap)
+	loadLearnedSkills()
 	LearnedSkillSaved[skill] = { cap, os.time() }
 	SaveLearnedSkills()
 end
@@ -4026,6 +4081,7 @@ function SetLearnedSkillCap(skill, info, cap)
 	info.cap = cap
 	info.rejects = 0
 	if not info.exact then
+		info.recheckAt = os.time() + LEARNED_SKILL_RECHECK_SECONDS
 		SaveLearnedSkillCap(skill, cap)
 	end
 end
@@ -4082,20 +4138,25 @@ function GetSkillLevelCap(skill)
 			unproven = unproven }
 		LearnedSkill[skill] = info
 		if cap ~= nil and not exact then
-			if LearnedSkillSaved == nil then
-				LearnedSkillSaved = {}
-				pcall(dofile, LearnedSkillFile())
-			end
+			loadLearnedSkills()
 			local saved = LearnedSkillSaved[skill]
-			if type(saved) == "table" and type(saved[1]) == "number" and saved[1] < cap then
-				info.cap = math.max(saved[1], 0)
-				info.probeUp = os.time() - (tonumber(saved[2]) or 0) >= LEARNED_SKILL_RECHECK_SECONDS
+			if validSavedSkillCap(saved) and saved[1] < cap then
+				info.cap = saved[1]
+				-- A future timestamp (clock corrected backwards) must not postpone retries for days.
+				local stamp = savedSkillTime(saved)
+				info.recheckAt = math.min(stamp, os.time()) + LEARNED_SKILL_RECHECK_SECONDS
 			end
 		end
 		if cap ~= nil then
 			logappend("AAI_SKILLFAIL", "Learned level of "..FormatSkill(skill, info.cap).." upper "..cap
 				.." exact="..tostring(exact)..(filler and " filler" or "")..(unproven and " unproven" or ""))
 		end
+	end
+	if not info.exact and info.cap ~= nil and info.upper ~= nil and info.cap < info.upper
+		and info.recheckAt ~= nil then
+		local now = os.time()
+		info.recheckAt = math.min(info.recheckAt, now + LEARNED_SKILL_RECHECK_SECONDS)
+		if now >= info.recheckAt then info.probeUp = true end
 	end
 	return info.cap
 end
@@ -4106,11 +4167,9 @@ function GetCastableSkillLevel(skill, level)
 	if cap == nil or level <= cap then
 		return level
 	end
+	if SkillLevelProbing == 0 then return cap end
 	local info = LearnedSkill[skill]
 	if info.probeUp and cap < info.upper then
-		info.probeUp = false
-		SaveLearnedSkillCap(skill, cap)
-		logappend("AAI_SKILLFAIL", "Trying "..FormatSkill(skill, cap + 1).." in case it was levelled up")
 		return cap + 1
 	end
 	return cap
@@ -4151,7 +4210,7 @@ function SkillCastResult(skill, level, success)
 	end
 	-- Without enough SP the server refuses any level: that says nothing about the learned one
 	local cost = GetSkillInfo(skill, 3, level)
-	if cost ~= nil and GetV(V_SP, MyID) < cost then
+	if cost ~= nil and GetV(V_SP, MyID) <= cost then
 		logappend("AAI_SKILLFAIL", FormatSkill(skill, level).." failed with SP below its cost ("..GetV(V_SP, MyID).."/"..cost.."): level kept")
 		return
 	end
@@ -4390,9 +4449,11 @@ function LintSkillOptions(myid, logstring)
             if learnedLevel == nil then
                 -- No skill list for this unit, nothing to check.
             elseif learnedLevel == 0 then
-                -- Not learned: the skill is not in this unit's catalog, or an earlier session
-                -- walked the level down to 0 because the server refused every level.
-                if _G[useOptionName] and _G[useOptionName] ~= 0 then
+                -- An uncertain zero is temporary. Keep the user's option enabled so a level-up
+                -- retry can reach DoSkill after the deadline, including without reloading the AI.
+                if not info.exact then
+                    logstring = logstring .. skillName .. ": casts refused every level; paused until the next level retry.\n"
+                elseif _G[useOptionName] and _G[useOptionName] ~= 0 then
                     logstring = logstring .. "Disabled " .. useOptionName .. " - skill ("..skillName..") not learned"
                         .. (info.exact and ".\n" or " (the server refused every level).\n")
                     _G[useOptionName] = 0

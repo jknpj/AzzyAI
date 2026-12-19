@@ -4,7 +4,25 @@ Version history for AzzyAI, newest first. The technical reference (versioning
 policy, project background, tests, damage model, preset tuning and configuration
 guide) is in [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
-**Current release: 2.1.1**
+**Current release: 2.1.2**
+
+## 2.1.2
+
+Patch release: recover uncertain learned-skill levels without restarting the AI and prevent
+paused skills or skipped buffs from blocking normal combat.
+
+- Fixed: uncertain learned-skill levels saved as zero no longer disable configured skills
+  permanently. A bounded level-up retry becomes available after one hour, including without
+  changing maps; successful retries save the recovered level.
+- Fixed: range/eligibility checks and insufficient SP no longer consume a recovery attempt.
+  Temporarily suppressed attacks are excluded from skill selection instead of blocking other skills.
+- Fixed: buffs skipped by `DoSkill` no longer acquire phantom durations; buff SP checks and
+  timers use the castable/actually requested level. Automatic Stein Wand also respects its
+  saved skill cooldown after a map change.
+- Fixed: malformed learned-level caches and invalid client probe answers are handled as
+  uncertain data, without crashing or falsely reporting an exact learned level. Legitimate
+  range-zero self buffs remain supported.
+- Fixed: `SkillLevelProbing = 0` safely clamps requests above the skill's catalog maximum.
 
 ## 2.1.1
 

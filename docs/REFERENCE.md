@@ -175,14 +175,18 @@ The unit normally goes after monsters its [tactics](#4-tactics) allow, when they
 | `AutoComboMode` | 2 | Combo skills (Eleanor): 0 never; 1 only for monsters whose skill class is a combo class; 2 always. |
 | `AutoComboSpheres` | 1 | Spheres needed to **start** an automatic chain. |
 | `UseVanilCaprice` | 1 | Vanilmirth: use Caprice. |
-| `LintUserOptions` | 1 | **New.** At startup, turns off skill options for skills the homunculus has not learned and lowers levels to the learned level. |
+| `LintUserOptions` | 1 | **New.** At startup, disables skills confirmed unlearned by a trusted probe and clamps configured levels to the detected upper bound. An uncertain cached zero pauses casting without disabling the option. |
 | `TrustSkillProbe` | -1 | **New.** Whether to believe the client's answer about learned skill levels. -1 = automatic (not on the official server, yes on private servers). With the probe distrusted, a skill the client reports as not learned is still tried at the configured level and the level steps down when the server refuses it, instead of the option being disabled at startup. |
 | `SkillLevelProbing` | 1 | **New.** 1 = ask the client which skill levels are learned and adapt. 0 = never probe: always request the level set in the options (capped to the skill's maximum), and never step it down when the server refuses. Use it on a server whose probe answers cannot be trusted. |
 | `ServerType`, `AutoDetectServerType` | official, 1 | **New.** Official server or rAthena/Hercules. See the [manual](MANUAL.md#4-basic-behavior). |
 
 **Skill switches and levels.** Each skill has `Use<Type><Skill>` (1 = on) and `<Type><Skill>Level`.
-The AI will not use a skill above the learned level: with `LintUserOptions` it lowers configured levels to the
-learned one at startup.
+With probing enabled, trusted learned levels cap requests; uncertain levels are refined by actual
+cast results, so unsuccessful requests can occur. Reduced levels are saved in
+`data/H_<owner>Skills.lua` and survive restarting the client. After one hour, the AI can try one
+level higher, even without changing maps; success allows further recovery, while a refused
+level-up attempt waits another hour. An uncertain zero keeps the skill enabled for this retry.
+With `SkillLevelProbing = 0`, the cache is bypassed: choose levels the homunculus actually knows.
 
 | Homunculus | Attack skill options |
 |---|---|

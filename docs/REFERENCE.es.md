@@ -183,14 +183,19 @@ cerca de ti.
 | `AutoComboMode` | 2 | Combos (Eleanor): 0 nunca; 1 solo en monstruos cuya clase de habilidad es de combo; 2 siempre. |
 | `AutoComboSpheres` | 1 | Esferas necesarias para **iniciar** una cadena automática. |
 | `UseVanilCaprice` | 1 | Vanilmirth: usar Caprice. |
-| `LintUserOptions` | 1 | **Nuevo.** Al iniciar, desactiva opciones de habilidades que el homúnculo no ha aprendido y reduce los niveles al nivel aprendido. |
+| `LintUserOptions` | 1 | **Nuevo.** Al iniciar, desactiva habilidades confirmadas como no aprendidas por un sondeo fiable y limita los niveles configurados al máximo detectado. Un cero incierto en la caché pausa los usos sin desactivar la opción. |
 | `TrustSkillProbe` | -1 | **Nuevo.** Si debe confiar en la respuesta del cliente sobre los niveles de habilidades aprendidos. -1 = automático (no en el servidor oficial, sí en servidores privados). Con el sondeo sin confianza, una habilidad que el cliente informa como no aprendida se sigue intentando en el nivel configurado y el nivel baja cuando el servidor la rechaza, en vez de desactivar la opción al inicio. |
 | `SkillLevelProbing` | 1 | **Nuevo.** 1 = pregunta al cliente qué niveles de habilidad están aprendidos y se adapta. 0 = nunca sondea: pide siempre el nivel configurado (limitado al máximo de la habilidad) y no lo baja cuando el servidor lo rechaza. Úsalo en un servidor cuya respuesta al sondeo no sea fiable. |
 | `ServerType`, `AutoDetectServerType` | oficial, 1 | **Nuevo.** Servidor oficial o rAthena/Hercules. Véase el [manual](MANUAL.es.md#4-comportamiento-básico). |
 
 **Activación y niveles de habilidades.** Cada habilidad tiene `Use<Type><Skill>` (1 = activada)
-y `<Type><Skill>Level`. La IA no usa una habilidad por encima del nivel aprendido: con
-`LintUserOptions`, reduce los niveles configurados al nivel aprendido al iniciar.
+y `<Type><Skill>Level`. Con el sondeo activado, los niveles aprendidos fiables limitan las
+solicitudes; los niveles inciertos se ajustan según los resultados, por lo que puede haber rechazos.
+Los niveles reducidos se guardan en `data/H_<owner>Skills.lua` y sobreviven al reinicio del cliente.
+Tras una hora, la IA puede intentar un nivel superior, incluso sin cambiar de mapa; un éxito permite
+continuar la recuperación, mientras que un intento de subir rechazado espera otra hora.
+Un cero incierto mantiene la habilidad activada para ese nuevo intento.
+Con `SkillLevelProbing = 0`, se ignora la caché: configura niveles realmente aprendidos.
 
 | Homúnculo | Opciones de habilidades ofensivas |
 |---|---|

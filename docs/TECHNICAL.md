@@ -312,7 +312,19 @@ The AI reads the learned level of each homunculus skill with `GetV(V_SKILLATTACK
 - never casts above the configured level or the highest level the client confirms;
 - lowers the level by one after 2 refused casts at it (never below a level that already worked);
 - saves that level in `data/H_<owner>Skills.lua`, so map changes don't start over;
-- tries one level higher at most once per hour (`LEARNED_SKILL_RECHECK_SECONDS`), in case the skill was levelled.
+- after one hour (`LEARNED_SKILL_RECHECK_SECONDS`), allows a bounded attempt at one level higher,
+  including during the same session without changing maps. A successful attempt saves the recovered
+  level and permits another step up, up to the configured level and the probe's upper bound.
+  A refused level-up attempt waits another hour.
+
+The cached level survives restarting the client; it does not reset automatically on login.
+An uncertain level of **0** pauses casting but keeps the user's skill switch enabled, so the
+same retry can recover from zero without deleting the cache. A trusted probe that conclusively
+reports an unlearned skill can still disable its option at startup. Eligibility queries do not
+consume a retry: only an actual cast request with enough SP does. Paused attacks are omitted from
+skill selection, and buff timers are set only when a request is sent, using its actual level.
+Malformed cache entries are ignored. Future timestamps or a backwards clock correction cannot
+postpone the next retry by more than the normal interval.
 
 The official client answers the probe in its own way: a learned skill reports its table range, an
 unlearned one reports range + 1 (or a flat 8 where the table range is off), and the client's value
@@ -321,19 +333,27 @@ the AI read as "not learned": `LintSkillOptions` disabled `UseDieterLavaSlide` a
 `DoSkill` skipped the skill, so the Dieter never cast it. With `TrustSkillProbe = -1` on
 `SERVER_OFFICIAL` the probe is not trusted to rule a skill out: an enabled skill starts at the
 configured level and the step-down above is what finds the real level, so the server is the only
-authority. The level is saved, so the walk down happens once per owner. A skill that the server
-keeps refusing at every level ends at 0 and is reported as "the server refused every level" in the
-startup report; `TrustSkillProbe = 1` trusts the probe again (the behavior before 2.0.1), `0`
-distrusts it on private servers too.
+authority. The reduced level is saved per owner. A skill that the server keeps refusing at every
+level ends at 0; the startup report explains that it is paused until the next level retry.
+`TrustSkillProbe = 1` trusts the probe again (the behavior before 2.0.1), `0` distrusts it on private
+servers too. Missing or invalid API answers are treated as uncertain rather than exact levels,
+including on private clients. A range of zero is valid for self-targeted skills such as Magma Flow.
 
 `SkillLevelProbing` (AutoSkill Options in both GUIs) is the blunt switch for a server whose probe
 answers are wrong in both directions. `0` never asks the client: `GetSkillLevelCap` returns the
-skill's maximum for the unit, `DoSkill` requests the configured level as-is and `SkillCastResult`
+skill's maximum for the unit, `DoSkill` requests the configured level capped to that maximum and `SkillCastResult`
 neither steps a level up nor down (`LintUserOptions` skips the level comparison too). The trade-off
 is that a configured level above the learned one is refused and stays refused until the player
 fixes the setting. The default is `1`, the behaviour above.
 
 Skill cooldowns are also saved in `data/H_<owner>Timeouts.lua`, so the AI doesn't recast them right after a map change, including short cooldowns such as Toxin of Mandara.
+
+Recovery regression coverage: `skill_level_recovery`, `dieter_cached_zero_recovery`,
+`dieter_runtime_zero_recovery`, `dieter_paused_buffs`, and `dieter_buff_exact_sp`. These validate
+the cache and simulated API/cast paths; they do not establish the cause of a particular live
+LATAM report. Collect `AAIStartH.txt`, `AAI_SKILLFAIL.log`, `AAI_TARGETING.log`, the active
+configuration/preset, and `data/H_<owner>Skills.lua` from an affected player before attributing
+their symptoms to the probe.
 
 The simulator follows rAthena's rules (`clif_parse_UseSkillToId_homun`, `skill_check_condition_mercenary`): homunculus/mercenary skills need **more** SP than their cost, so `DoSkill` never sends a skill at exactly its SP cost. rAthena silently lowers a level above the learned one, so the level step-down above only matters on servers that refuse such casts.
 
