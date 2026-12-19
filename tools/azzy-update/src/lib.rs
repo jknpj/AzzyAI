@@ -117,7 +117,7 @@ pub fn apply_zip(archive: &[u8], user_ai: &Path, overwrite_presets: bool) -> Res
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().to_string();
+        let name = entry.name().map_err(|e| format!("zip entry name: {e}"))?.into_owned();
         // GitHub's archive has one root folder: <repo>-<branch>/USER_AI/...
         let Some(relative) = name.split_once("/USER_AI/").map(|(_, rest)| rest.to_string()) else {
             continue;
@@ -268,14 +268,15 @@ pub fn find_binary(archive: &[u8], file_name: &str) -> Result<Option<Vec<u8>>, S
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().rsplit('/').next().unwrap_or(entry.name());
+        let entry_name = entry.name().map_err(|e| format!("zip entry name: {e}"))?.into_owned();
+        let name = entry_name.rsplit('/').next().unwrap_or(&entry_name);
         if !name.eq_ignore_ascii_case(file_name) {
             continue;
         }
         let mut data = Vec::new();
         entry
             .read_to_end(&mut data)
-            .map_err(|e| format!("{}: {e}", entry.name()))?;
+            .map_err(|e| format!("{entry_name}: {e}"))?;
         return Ok(Some(data));
     }
     Ok(None)
@@ -439,5 +440,41 @@ mod tests {
         }
         let err = apply_zip(&buffer.into_inner(), std::path::Path::new("."), false).unwrap_err();
         assert!(err.contains("no USER_AI folder"), "{err}");
+    }
+
+    #[test]
+    fn invalid_archives_are_rejected_by_both_update_paths() {
+        let dir = std::env::temp_dir().join(format!("azzy-update-invalid-{}", std::process::id()));
+        for archive in [b"".as_slice(), b"not a zip archive".as_slice()] {
+            assert!(apply_zip(archive, &dir, false).is_err());
+            assert!(find_binary(archive, "AzzyAIConfig.exe").is_err());
+        }
+        assert!(!dir.exists(), "invalid archives must not create an install directory");
+    }
+
+    #[test]
+    fn stored_and_deflated_updates_are_supported() {
+        for method in [zip::CompressionMethod::Stored, zip::CompressionMethod::Deflated] {
+            let mut buffer = std::io::Cursor::new(Vec::new());
+            {
+                let mut zip = zip::ZipWriter::new(&mut buffer);
+                let options = zip::write::SimpleFileOptions::default().compression_method(method);
+                zip.start_file("AzzyAI-main/USER_AI/H_Config.lua", options).unwrap();
+                zip.write_all(b"new config\n").unwrap();
+                zip.start_file("AzzyAI-main/USER_AI/AzzyAIConfig.exe", options).unwrap();
+                zip.write_all(b"new exe").unwrap();
+                zip.finish().unwrap();
+            }
+            let archive = buffer.into_inner();
+            let dir = std::env::temp_dir().join(format!(
+                "azzy-update-compression-{}-{method:?}", std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            let report = apply_zip(&archive, &dir, false).unwrap();
+            assert_eq!(report.added, 2);
+            assert_eq!(std::fs::read(dir.join("H_Config.lua")).unwrap(), b"new config\n");
+            assert_eq!(find_binary(&archive, "AZZYAICONFIG.EXE").unwrap().unwrap(), b"new exe");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

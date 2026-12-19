@@ -6,6 +6,13 @@ guide) is in [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 **Current release: 2.1.2**
 
+## Unreleased
+
+- Security: update the updater's `zip` dependency from 2.6.1 to 9.10.0 (minimum 9.0.5),
+  addressing GHSA-m665-v7pm-7grj, GHSA-q7v9-x93c-xqv3, and GHSA-8hxf-qr8p-62x4.
+  Both the manifest and lockfile are updated; invalid archive entry names now propagate
+  an error through the updater's existing error handling.
+
 ## 2.1.2
 
 Patch release: recover uncertain learned-skill levels without restarting the AI and prevent
